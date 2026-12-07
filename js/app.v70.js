@@ -416,8 +416,13 @@ if (gMode) gMode.addEventListener('change', () => { gModeVal = gMode.value; draw
 $('#simWeapon').addEventListener('change', () => { drawMonCards(); });
 
 /* --- farm maps per bracket --- */
-function bestMaps(charLv, weaponEl, count) {
-  const scored = D.maps.filter((m) => m.mons.length && m.kind !== 'camp' && m.kind !== 'safe' && !m.secret).map((m) => {
+/* ตัวคูณ EXP ต่อแมพ — จากจอจริง 2 จุด: หอระฆังชั้น 1 (สปอนสูงสุด 96) = 55% · หลังคาเมือง (สูงสุด 99) = 98%
+   สูตร: 0.98 × (เลเวลสปอนสูงสุดของแมพ ÷ 99)^19 — ชั้น 2 คาด ≈67% · ชั้น 3 ≈81% · ชั้น 4+ ≈98% (รอยืนยันจากจอ) */
+function expMulOf(mp) {
+  const maxLv = (mp.mons || []).reduce((a, mn) => Math.max(a, mn.lvMax || mn.lv || 0), 0) || 99;
+  return 0.98 * Math.pow(Math.min(maxLv, 99) / 99, 19);
+}
+function bestMaps(charLv, weaponEl, count) {  const scored = D.maps.filter((m) => m.mons.length && m.kind !== 'camp' && m.kind !== 'safe' && !m.secret).map((m) => {
     let fit = 0, best = [];
     for (const mn of m.mons) {
       const mid = (mn.lv + mn.lvMax) / 2;
@@ -861,12 +866,18 @@ function openModal(id) {
         <dt>แหล่งดรอป</dt><dd>${a.src ? (a.src.kind === 'g' ? '🎁 กาชา/ร้าน' : `${esc(MON[a.src.mon]?.n || '')} · ${pct(a.src.chance)}`) : 'ยังไม่ระบุ'}</dd>
       </div>`;
     } else if (m) {
+      const lvls = (m.maps || []).flatMap((mid) => { const mn = (MAP[mid]?.mons || []).find((x) => x.id === m.id); return mn ? [mn.lv, mn.lvMax] : [m.lv]; });
+      const lo = Math.min(...lvls), hi = Math.max(...lvls);
+      const spawnRows = (m.maps || []).map((mid) => {
+        const mn = (MAP[mid]?.mons || []).find((x) => x.id === m.id);
+        return `${esc(MAP[mid]?.n || mid)} <small>Lv${mn ? (mn.lv === mn.lvMax ? mn.lv : mn.lv + '–' + mn.lvMax) : m.lv}</small>`;
+      }).join(' · ');
       B.innerHTML = `<h2>${aiHtml('mons', m.id, 48) || (m.boss ? '👑' : ELICON[m.el])} ${esc(m.n)}</h2><div class="kv">
-        <dt>เลเวล</dt><dd>${m.lv}</dd><dt>ธาตุ</dt><dd>${elTag(m.el)} (โจมตี ${EL.th(m.atkEl)})</dd>
+        <dt>เลเวล</dt><dd>${lo === hi ? lo : lo + '–' + hi} <small>(เลเวลสปอนต่างกันตามจุดเกิด — ดูรายชื่อแมพด้านล่าง)</small></dd><dt>ธาตุ</dt><dd>${elTag(m.el)} (โจมตี ${EL.th(m.atkEl)})</dd>
         <dt>เผ่า</dt><dd>${(D.races && D.races[m.race]) || m.race}${m.boss ? ' · บอส' : ''}</dd>
-        <dt>สถานะ</dt><dd>HP ${m.hp} · ATK ${m.atk[0]}–${m.atk[1]} · DEF ${m.def} · MDEF ${m.mdef} · HIT ${m.hit} · FLEE ${m.flee}</dd>
-        <dt>รางวัล</dt><dd>EXP ${m.exp} · JEXP ${m.jexp}</dd>
-        <dt>แมพ</dt><dd>${m.maps.map((mid) => `${esc(MAP[mid]?.n || mid)} (${esc(MAP[mid]?.regionN || '')})`).join(' / ')}</dd>
+        <dt>สถานะ</dt><dd>HP ${m.hp} · ATK ${m.atk[0]}–${m.atk[1]} · DEF ${m.def} · MDEF ${m.mdef} · HIT ${m.hit} · FLEE ${m.flee} <small>(ค่าที่เลเวลสูงสุดของจุดเกิด)</small></dd>
+        <dt>รางวัล</dt><dd>EXP ${m.exp} · JEXP ${m.jexp} <small>(จากจุดเกิดเลเวลสูงสุด — เลเวลต่ำกว่านี้ EXP จะน้อยกว่า)</small></dd>
+        <dt>แมพ · เลเวลจุดเกิด</dt><dd>${spawnRows}</dd>
         <dt>ไอเทมดรอป</dt><dd>${(m.drops || []).map(([iid, c]) => { const it = D.weapons.find((x) => x.id === iid) || D.armors.find((x) => x.id === iid); return it ? esc(it.n) + ' ' + pct(c) : ''; }).filter(Boolean).join('<br>') || '–'}</dd>
         <dt>วัสดุ</dt><dd>${(m.mats || []).map(([mid2, c]) => { const mt = D.materials.find((x) => x.id === mid2); return mt ? esc(mt.n) + ' ' + pct(c) : ''; }).filter(Boolean).join('<br>') || '–'}</dd>
         ${m.rune ? `<dt>รูน</dt><dd>${esc((D.runes.find((r) => r.id === m.rune[0]) || {}).n || '')} ${pct(m.rune[1])}</dd>` : ''}
@@ -874,6 +885,7 @@ function openModal(id) {
     } else if (mp) {
       B.innerHTML = `<h2>🗺️ ${esc(mp.n)}</h2><div class="kv">
         <dt>เขต</dt><dd>${esc(mp.regionN)}</dd><dt>ช่วงเลเวล</dt><dd>${esc(mp.lvText)}</dd>
+        <dt>EXP คูณ</dt><dd>≈ <b>${Math.round(expMulOf(mp) * 100)}%</b> <small>(ประมาณจากเพดานสปอนของแมพเทียบ Lv 99 — จอจริง: หอระฆังชั้น 1 = 55% · หลังคาเมือง = 98%)</small></dd>
         <dt>ประเภท</dt><dd>${mp.kind === 'dungeon' ? 'ดันเจี้ยน' : mp.kind === 'camp' ? 'แคมป์ (ปลอดภัย)' : 'สนาม'}${mp.secret ? ' · ดันเจี้ยนลับ' : ''}</dd>
         ${mp.zones.length ? `<dt>โซนย่อย</dt><dd>${mp.zones.map(esc).join(' · ')}</dd>` : ''}
         <dt>มอน</dt><dd>${mp.mons.map((mn) => `${ELICON[mn.el]} ${esc(mn.n)} <small>Lv${mn.lv}–${mn.lvMax}</small>`).join('<br>')}</dd>
@@ -1762,15 +1774,14 @@ function buildPlan() {
     const mid = (a + b) / 2;
     const pick = bestMaps(mid, effEl, 1)[0];
     const monsAvgExp = pick.best.reduce((s, mn) => s + ((MON[mn.id] || {}).exp || 0), 0) / Math.max(1, pick.best.length);
-    let gapPen = 1;
-    if (mid < a || charLv > b) gapPen = charLv > b ? 0.5 : 1;
-    const expPerMin = monsAvgExp * killRate * gapPen;
+    const expMul = expMulOf(pick.m);
+    const expPerMin = monsAvgExp * expMul * killRate;
     const expNeed = Array.from({ length: b - a + 1 }, (_, i) => expToNext(a + i)).reduce((x, y) => x + y, 0);
     const hours = expNeed / (expPerMin * 60);
     const done = charLv >= b;
     const isCur = charLv >= a && charLv <= b;
     const itemCells = targets.slice(0, 4).map((t) => t ? `<small>${esc(t.n)} ← ${esc(t.mon?.n || '?')} (${pct(t.chance)}) ≈ ${Math.ceil(1 / t.chance / killRate / 60)} ชม.</small>` : '').join('<br>');
-    return { a, b, pick, expNeed, expPerMin, hours, done, isCur, itemCells, monsAvgExp };
+    return { a, b, pick, expNeed, expPerMin, hours, done, isCur, itemCells, monsAvgExp, expMul };
   });
 
   const totalHours = rows.reduce((s, r) => s + (r.done ? 0 : r.hours), 0);
@@ -1801,7 +1812,7 @@ function buildPlan() {
       <td><b>Lv ${r.a}–${r.b}</b>${r.done ? ' ✓' : ''}${r.isCur ? ' ◀ ตอนนี้' : ''}</td>
       <td>📍 ${esc(r.pick.m.n)}<br><small>${esc(r.pick.m.regionN)} · ${esc(r.pick.m.lvText)}</small></td>
       <td>${r.pick.best.slice(0, 3).map((mn) => `${ELICON[mn.el]} ${esc(mn.n)} <small>Lv${mn.lv}</small>`).join('<br>')}</td>
-      <td>${Math.round(r.expPerMin).toLocaleString()}<br><small>ต่อเลเวล ${Math.round(r.expNeed).toLocaleString()}</small></td>
+      <td>${Math.round(r.expPerMin).toLocaleString()}<br><small>ต่อเลเวล ${Math.round(r.expNeed).toLocaleString()} · EXP คูณ ≈${Math.round(r.expMul * 100)}%</small></td>
       <td>${r.hours < 1 ? Math.ceil(r.hours * 60) + ' นาที' : r.hours.toFixed(1) + ' ชม.'}</td>
       ${goal !== 'lv' ? `<td>${r.itemCells}</td>` : ''}
     </tr>`).join('')}</table>
