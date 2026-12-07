@@ -416,11 +416,12 @@ if (gMode) gMode.addEventListener('change', () => { gModeVal = gMode.value; draw
 $('#simWeapon').addEventListener('change', () => { drawMonCards(); });
 
 /* --- farm maps per bracket --- */
-/* ตัวคูณ EXP ต่อแมพ — จากจอจริง 2 จุด: หอระฆังชั้น 1 (สปอนสูงสุด 96) = 55% · หลังคาเมือง (สูงสุด 99) = 98%
-   สูตร: 0.98 × (เลเวลสปอนสูงสุดของแมพ ÷ 99)^19 — ชั้น 2 คาด ≈67% · ชั้น 3 ≈81% · ชั้น 4+ ≈98% (รอยืนยันจากจอ) */
+/* ตัวคูณ EXP ต่อแมพ — ใช้เฉพาะค่าที่อ่านได้จากจอเกมจริง (แผนฟาร์มในเกม)
+   หอระฆังทุกชั้นขึ้นกับสถานะกลไก "ไฟ" ของผู้เล่น เลขจึงอาจต่างตามสถานะ (เช่น ชั้น 6 ยังไม่วายไฟ = 39%) — แมพอื่นยังไม่มีข้อมูล = คูณ 1 */
+const KNOWN_EXP_MUL = { bell1: 0.55, bell6: 0.39, rooftops: 0.98 };
 function expMulOf(mp) {
-  const maxLv = (mp.mons || []).reduce((a, mn) => Math.max(a, mn.lvMax || mn.lv || 0), 0) || 99;
-  return 0.98 * Math.pow(Math.min(maxLv, 99) / 99, 19);
+  const k = KNOWN_EXP_MUL[mp.id];
+  return k != null ? k : 1;
 }
 function bestMaps(charLv, weaponEl, count) {  const scored = D.maps.filter((m) => m.mons.length && m.kind !== 'camp' && m.kind !== 'safe' && !m.secret).map((m) => {
     let fit = 0, best = [];
@@ -885,7 +886,7 @@ function openModal(id) {
     } else if (mp) {
       B.innerHTML = `<h2>🗺️ ${esc(mp.n)}</h2><div class="kv">
         <dt>เขต</dt><dd>${esc(mp.regionN)}</dd><dt>ช่วงเลเวล</dt><dd>${esc(mp.lvText)}</dd>
-        <dt>EXP คูณ</dt><dd>≈ <b>${Math.round(expMulOf(mp) * 100)}%</b> <small>(ประมาณจากเพดานสปอนของแมพเทียบ Lv 99 — จอจริง: หอระฆังชั้น 1 = 55% · หลังคาเมือง = 98%)</small></dd>
+        <dt>EXP คูณ</dt><dd>${KNOWN_EXP_MUL[mp.id] != null ? `≈ <b>${Math.round(KNOWN_EXP_MUL[mp.id] * 100)}%</b> <small>(อ่านจากจอเกมจริง${mp.id.startsWith('bell') ? ' — หอระฆังขึ้นกับสถานะกลไก "ไฟ" ของผู้เล่น ตัวเลขอาจต่างได้' : ''})</small>` : '<small>ยังไม่มีข้อมูลจอจริง (ถือว่า ×100%)</small>'}</dd>
         <dt>ประเภท</dt><dd>${mp.kind === 'dungeon' ? 'ดันเจี้ยน' : mp.kind === 'camp' ? 'แคมป์ (ปลอดภัย)' : 'สนาม'}${mp.secret ? ' · ดันเจี้ยนลับ' : ''}</dd>
         ${mp.zones.length ? `<dt>โซนย่อย</dt><dd>${mp.zones.map(esc).join(' · ')}</dd>` : ''}
         <dt>มอน</dt><dd>${mp.mons.map((mn) => `${ELICON[mn.el]} ${esc(mn.n)} <small>Lv${mn.lv}–${mn.lvMax}</small>`).join('<br>')}</dd>
